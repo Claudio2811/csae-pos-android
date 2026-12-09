@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- **Sprint Mobile 1 (2026-08-16):** Foreground del adaptive icon.
+     Solo un circulo blanco con texto "C" centrado. Reemplazable
+     en Sprint 2 con el logo real del casino (via Glide + DynamicDelivery). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,30 L54,78 M30,54 L78,54"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="6" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M30,30 L78,30 L78,78 L30,78 Z"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="0"
+        android:fillAlpha="0" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M40,30 L40,78 L46,78 L46,40 L62,40 L62,30 Z" />
+</vector>

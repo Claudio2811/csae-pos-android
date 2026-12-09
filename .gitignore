@@ -1,0 +1,30 @@
+# Gradle
+.gradle/
+build/
+.kotlin/
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+.cxx/
+
+# Ruta local del SDK Android (no se commitea)
+local.properties
+
+# Firma de release: NUNCA commitear el keystore ni las credenciales.
+# Si se cuelan por error, rotar el keystore de inmediato
+# (keytool -delete + generar uno nuevo).
+app/keystore/
+app/keystore.properties
+*.jks
+*.keystore
+
+# Secretos / credenciales locales
+*.credentials-prod.txt
+.credenciales-prod.txt
+secrets.properties
+
+# Logs y artefactos
+*.log
+*.iml
+captures/

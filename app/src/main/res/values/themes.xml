@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- **Sprint Mobile 1 (2026-08-16):** tema base Material 3.
+         La personalizacion de colores se hace por composable en runtime
+         (colorScheme de MaterialTheme). Este XML es solo para el splash
+         inicial y status bar. -->
+    <style name="Theme.CSAE" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">#1976d2</item>
+        <item name="android:windowBackground">@color/background</item>
+    </style>
+</resources>

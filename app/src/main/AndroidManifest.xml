@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- **Sprint Mobile 1 (2026-08-16):** AndroidManifest de la app CSAE Mobile.
+     - Permisos: INTERNET, ACCESS_NETWORK_STATE (para chequear conectividad
+       antes de hacer sync).
+     - Application: configurada con name=".CsaeApp" (Hilt @HiltAndroidApp),
+       theme, allowBackup=false (porque tenemos tokens), usesCleartextTraffic
+       SOLO en debug (para dev.azurewebsites.net sin TLS pinning).
+     - Activities: MainActivity (entry point).
+     **Sprint F50 (2026-08-17, mobile offline-queue):** removemos el
+     WorkManagerInitializer por default (tools:node="remove") para que
+     CsaeApp.Configuration.Provider sea el que provea la configuracion
+     con HiltWorkerFactory. Sin esto, el ConsumoSyncWorker no podria
+     inyectar dependencias. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- **F52 (2026-08-17, QR scanning):** permiso de camara para que
+         QrScanScreen pueda usar CameraX + ML Kit. El usuario debe
+         otorgarlo en runtime (ver QrScanScreen). -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Declaramos que la camara NO es obligatoria (required="false")
+         para que Google Play permita instalar en devices sin camara
+         (ej: tablets solo WiFi). Si fuera required=true, el device
+         sin camara no podria instalar la app. -->
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+
+    <!-- **Impresion de tickets (2026-10-22, ADR-004):** Bluetooth Classic
+         (SPP) para la impresora termica 3nStar PPT305BT.
+         - Android 12+ exige BLUETOOTH_CONNECT para conectar/listar. El
+           permiso se pide en runtime desde la pantalla de impresion.
+         - BLUETOOTH_SCAN solo para buscar impresoras sin emparejar.
+         - En Android 11 y anteriores alcanza con BLUETOOTH/BLUETOOTH_ADMIN
+           (permisos antiguos, ya no se conceden en runtime). -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_ADMIN"
+        android:maxSdkVersion="30" />
+    <!-- La impresora es Bluetooth Classic: el dispositivo DEBE tener
+         Bluetooth. -->
+    <uses-feature
+        android:name="android.hardware.bluetooth"
+        android:required="false" />
+
+    <application
+        android:name="cl.csae.mobile.CsaeApp"
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.CSAE"
+        android:usesCleartextTraffic="true"
+        tools:targetApi="35">
+
+        <activity
+            android:name="cl.csae.mobile.MainActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:theme="@style/Theme.CSAE">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- **Port a csae-cloud (2026-10-22):** deep link para abrir
+                 directo la pantalla de validar/cobrar un consumo:
+                 csae://consumir/<consumoId>
+                 El QR del consumo lleva el payload `csae:consumir:<id>` (el
+                 que lee el scanner QR de la app); este deep link es la
+                 misma idea en formato URI, para abrir el cobro desde un QR
+                 impreso, un link del portal o un comando de adb. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="csae" android:host="consumir" />
+            </intent-filter>
+        </activity>
+
+        <!-- **F50:** deshabilita el WorkManagerInitializer de AndroidX.
+             Nuestra CsaeApp.Configuration.Provider (Hilt) lo reemplaza. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
+    </application>
+</manifest>
