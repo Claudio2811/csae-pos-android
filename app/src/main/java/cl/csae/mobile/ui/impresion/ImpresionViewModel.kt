@@ -121,8 +121,8 @@ class ImpresionViewModel @Inject constructor(
         }
     }
 
-    /** Imprime un ticket de prueba en la impresora indicada. */
-    fun imprimirPrueba(mac: String) {
+    /** Imprime un ticket de prueba en la impresora indicada (o en la que se detecte). */
+    fun imprimirPrueba(mac: String? = null) {
         if (_estado.value is Estado.Imprimiendo) return
         _estado.value = Estado.Imprimiendo
         viewModelScope.launch {

@@ -46,25 +46,20 @@ class ImpresionRepository @Inject constructor(
      * Imprime el comprobante de un consumo en la impresora configurada.
      */
     suspend fun imprimir(comprobante: Comprobante): ResultadoImpresion {
-        val mac = preferencias.mac()
-            ?: return ResultadoImpresion.Error(
-                "No hay ninguna impresora configurada. Elige una en Configuracion."
-            )
-
         val bytes = try {
             EscPos.aBytes(ComprobanteRenderer.render(comprobante))
         } catch (e: Exception) {
             return ResultadoImpresion.Error("No se pudo preparar el comprobante: ${e.message}")
         }
 
-        return enviarConReintentos(mac, bytes)
+        return enviarDetectando(bytes)
     }
 
     /**
      * Imprime un ticket de prueba: sirve para validar la conexion con la
      * impresora sin gastar un consumo real.
      */
-    suspend fun imprimirPrueba(mac: String): ResultadoImpresion {
+    suspend fun imprimirPrueba(mac: String? = null): ResultadoImpresion {
         val comprobante = Comprobante(
             consumoId = "prueba",
             fecha = "22-10-2026 13:00",
@@ -81,7 +76,75 @@ class ImpresionRepository @Inject constructor(
         } catch (e: Exception) {
             return ResultadoImpresion.Error("No se pudo preparar la prueba: ${e.message}")
         }
-        return enviarConReintentos(mac, bytes)
+        return if (mac.isNullOrBlank()) enviarDetectando(bytes) else enviarConReintentos(mac, bytes)
+    }
+
+    /**
+     * Imprime detectando sola cual es la impresora conectada.
+     *
+     * El operador no elige: se prueban las emparejadas en orden de preferencia
+     * (la configurada primero, despues las que por nombre parecen impresora y
+     * al final el resto) y se usa la primera que acepte la conexion SPP. Esa
+     * queda guardada como la configurada para la proxima vez.
+     *
+     * Se corta la busqueda cuando el fallo no se arregla probando otra
+     * impresora (permisos, Bluetooth apagado) o cuando ya se empezo a enviar
+     * algo: seguir probando imprimiria dos veces.
+     */
+    private suspend fun enviarDetectando(bytes: ByteArray): ResultadoImpresion {
+        val macs = candidatas()
+        if (macs.isEmpty()) {
+            return ResultadoImpresion.Error(
+                "No hay ninguna impresora emparejada con este dispositivo."
+            )
+        }
+
+        var ultimo = ResultadoImpresion.Error(
+            "No se pudo conectar con ninguna de las impresoras emparejadas."
+        )
+        for (mac in macs) {
+            when (val r = bluetooth.enviar(mac, bytes)) {
+                is ResultadoImpresion.Exito -> {
+                    preferencias.guardarMac(mac)
+                    return r
+                }
+                is ResultadoImpresion.Error -> {
+                    ultimo = r
+                    val noSeguir = r.mensaje.startsWith("Falta el permiso") ||
+                        r.mensaje.startsWith("El Bluetooth esta apagado") ||
+                        r.mensaje.startsWith("La impresora dejo de responder")
+                    if (noSeguir) return r
+                }
+            }
+        }
+        return ultimo
+    }
+
+    /**
+     * Candidatas en orden de preferencia: la configurada, despues las que por
+     * nombre parecen impresora termica y al final el resto de las emparejadas.
+     */
+    private suspend fun candidatas(): List<String> {
+        val emparejadas = bluetooth.impresorasEmparejadas()
+        val configurada = preferencias.mac()
+        val resto = emparejadas.filter { it.mac != configurada }
+        val ordenadas = buildList {
+            emparejadas.firstOrNull { it.mac == configurada }?.let { add(it) }
+            addAll(resto.filter { pareceImpresora(it) })
+            addAll(resto.filterNot { pareceImpresora(it) })
+        }
+        return ordenadas.map { it.mac }
+    }
+
+    /**
+     * Heuristica por nombre: las termicas Bluetooth suelen anunciarse con el
+     * nombre de firmware ("4B-2033PA-79BA") o con la marca/modelo.
+     */
+    private fun pareceImpresora(i: Impresora): Boolean {
+        val n = i.nombre.lowercase()
+        return n.contains("print") || n.contains("pos") || n.contains("3nstar") ||
+            n.contains("ppt") || n.contains("tp-") || n.contains("star") ||
+            Regex("\\d{2}pa").containsMatchIn(n)
     }
 
     private suspend fun enviarConReintentos(mac: String, bytes: ByteArray): ResultadoImpresion {

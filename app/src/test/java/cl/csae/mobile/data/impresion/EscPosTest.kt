@@ -98,21 +98,21 @@ class EscPosTest {
     }
 
     @Test
-    fun `un raster alto se parte en bloques de 128 filas`() {
-        // 300 filas -> 128 + 128 + 44. Cada bloque lleva su propio GS v 0.
+    fun `un raster alto se parte en tiras de 24 filas como el SDK de 3nStar`() {
+        // 300 filas -> 12 tiras de 24 + 1 de 12. Cada tira lleva su propio GS v 0.
         val payload = EscPos.aBytes(16, 300) { x, y -> x == 0 && y == 0 }
 
-        val esperado = 14 + (8 + 2 * 128) + (8 + 2 * 128) + (8 + 2 * 44) + 6
+        val esperado = 14 + (12 * (8 + 2 * 24)) + (8 + 2 * 12) + 6
         assertEquals(esperado, payload.size)
 
-        // El primer bloque declara 128 filas en su yL.
-        assertEquals(128.toByte(), payload[14 + 6])
-        // El segundo bloque arranca despues del primero y tambien declara 128.
-        val segundo = 14 + 8 + 2 * 128
-        assertEquals(0x1D.toByte(), payload[segundo])
-        assertEquals(128.toByte(), payload[segundo + 6])
-        // El ultimo declara las 44 que sobran.
-        val tercero = segundo + 8 + 2 * 128
-        assertEquals(44.toByte(), payload[tercero + 6])
+        // La primera tira declara 24 filas en su yL.
+        assertEquals(24.toByte(), payload[14 + 6])
+        // La segunda arranca despues de la primera y tambien declara 24.
+        val segunda = 14 + 8 + 2 * 24
+        assertEquals(0x1D.toByte(), payload[segunda])
+        assertEquals(24.toByte(), payload[segunda + 6])
+        // La ultima declara las 12 que sobran.
+        val ultima = 14 + 12 * (8 + 2 * 24)
+        assertEquals(12.toByte(), payload[ultima + 6])
     }
 }

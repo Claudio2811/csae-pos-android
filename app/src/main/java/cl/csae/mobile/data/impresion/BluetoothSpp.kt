@@ -59,8 +59,16 @@ class BluetoothSpp @Inject constructor(
         /** Bytes por write(): el buffer del socket RFCOMM es mucho mas chico que un ticket. */
         const val TROZO_BYTES = 1024
 
-        /** Pausa entre trozos para que la impresora alcance a consumir. */
-        const val PAUSA_ENTRE_TROZOS_MS = 12L
+        /**
+         * Pausa entre trozos: marca el RITMO de envio.
+         *
+         * La PPT305BT imprime a 70 mm/s, o sea ~560 filas/s = ~40 KB/s de raster.
+         * Mandandole a ~83 KB/s (12 ms por KB) se le llenaba el buffer: imprimia
+         * el ticket y despues volvia a interpretar lo que habia quedado dentro
+         * (basura y hasta un segundo QR). A 50 ms por KB el envio queda en
+         * ~20 KB/s, por debajo de lo que la impresora puede consumir.
+         */
+        const val PAUSA_ENTRE_TROZOS_MS = 50L
 
         /** Pausa antes de cerrar el socket: si no, se pierde el final (el QR). */
         const val PAUSA_ANTES_DE_CERRAR_MS = 250L

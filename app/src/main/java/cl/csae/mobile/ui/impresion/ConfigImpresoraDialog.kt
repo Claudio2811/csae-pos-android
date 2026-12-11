@@ -119,7 +119,8 @@ fun ConfigImpresoraDialog(
                     }
                     if (macConfigurada == null) {
                         Text(
-                            text = "Elige una impresora con \"Usar esta\" para poder imprimir.",
+                            text = "La app detecta sola cual es la impresora conectada: no hace " +
+                                "falta elegir una. \"Usar esta\" solo fija una como preferida.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -133,7 +134,8 @@ fun ConfigImpresoraDialog(
         confirmButton = {
             Button(
                 onClick = { viewModel.imprimir(comprobante) },
-                enabled = macConfigurada != null && estado !is ImpresionViewModel.Estado.Imprimiendo,
+                enabled = !permisoFalta && impresoras.isNotEmpty() &&
+                    estado !is ImpresionViewModel.Estado.Imprimiendo,
             ) {
                 Text("Imprimir ticket")
             }
@@ -223,7 +225,7 @@ private fun ResultadoImpresion(estado: ImpresionViewModel.Estado) {
         )
 
         is ImpresionViewModel.Estado.Idle -> Text(
-            text = "Toca \"Usar esta\" para dejar una impresora configurada.",
+            text = "La app usa la impresora que detecte conectada.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

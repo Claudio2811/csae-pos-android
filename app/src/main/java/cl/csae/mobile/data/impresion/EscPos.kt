@@ -52,9 +52,11 @@ object EscPos {
      *
      * Un ticket con QR son ~765 filas. Mandarlas en un solo comando hacia que
      * la PPT305BT imprimiera la imagen y despues volcara el sobrante como texto
-     * (medio metro de basura). 128 filas x 72 bytes = 9 KB por bloque.
+     * (medio metro de basura). 24 filas es exactamente lo que usa el SDK del
+     * fabricante (3nStar `posprinterconnectandsendsdk`): su `rasterBmpToSendData`
+     * manda un `GS v 0` por tira de 24 filas, con `yL = 24` y el resto en la ultima.
      */
-    const val BLOQUE_FILAS = 128
+    const val BLOQUE_FILAS = 24
 
     private val INIT = byteArrayOf(0x1B, 0x40) // ESC @
     private val CODEPAGE = byteArrayOf(0x1B, 0x74, 0x00) // ESC t 0 (PC437)
