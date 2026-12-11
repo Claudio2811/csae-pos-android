@@ -10,6 +10,7 @@ import androidx.core.content.ContextCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
@@ -141,6 +142,25 @@ class BluetoothSpp @Inject constructor(
                 return ResultadoImpresion.Error(
                     "La impresora no respondio a tiempo. Revisa que este encendida y emparejada."
                 )
+            } catch (e: ExecutionException) {
+                // `Future.get()` NO lanza la excepcion de la tarea: la ENVUELVE
+                // en ExecutionException. Un `socket.connect()` que falla con
+                // IOException (impresora apagada, fuera de alcance, socket
+                // cerrado) llega por ACA y no al `catch (e: IOException)` de
+                // abajo. Sin este catch la excepcion subia hasta el hilo
+                // principal y la app moria: en el POS eso deja al operador sin
+                // pantalla a mitad de turno.
+                val causa = e.cause
+                return ResultadoImpresion.Error(
+                    when (causa) {
+                        is IOException -> "No se pudo conectar con la impresora: ${causa.message ?: "sin detalle"}"
+                        is SecurityException -> "Falta el permiso de Bluetooth para imprimir"
+                        else -> "Error al imprimir: ${causa?.message ?: e.message ?: "sin detalle"}"
+                    }
+                )
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return ResultadoImpresion.Error("La impresion fue interrumpida")
             } catch (e: IOException) {
                 return ResultadoImpresion.Error(
                     "No se pudo conectar con la impresora: ${e.message ?: "sin detalle"}"
