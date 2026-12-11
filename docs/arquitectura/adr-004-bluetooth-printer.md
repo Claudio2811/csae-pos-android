@@ -67,7 +67,7 @@ Classic, asi que desde el navegador solo se podria via WebUSB.
 |---|---|---|
 | `EscPos.kt` | `data/impresion/` | Bitmap -> bytes ESC/POS (`GS v 0`, `ESC @`, `GS V 0` de corte). |
 | `Comprobante.kt` | `data/impresion/` | Modelo del comprobante + desglose de IVA. |
-| `ComprobanteRenderer.kt` | `data/impresion/` | Dibuja el comprobante (texto + QR) en un `Bitmap` de 640 dots. |
+| `ComprobanteRenderer.kt` | `data/impresion/` | Dibuja el comprobante (texto + QR) en un `Bitmap` de 576 dots. |
 | `BluetoothSpp.kt` | `data/impresion/` | Conexion SPP, timeout 3 s, 3 reintentos. |
 | `ImpresionRepository.kt` | `data/impresion/` | Orquesta: render -> ESC/POS -> enviar. |
 | `PreferenciasImpresora.kt` | `data/impresion/` | Guarda la MAC de la impresora elegida. |
@@ -101,12 +101,42 @@ Classic, asi que desde el navegador solo se podria via WebUSB.
    (`XX:XX:XX:XX:79:BA`). La MAC real solo la obtiene la app via
    `BluetoothAdapter.getBondedDevices()`.
 
+### Lecciones de la impresion real (2026-12-11)
+
+La app reportaba "Ticket impreso" pero el papel salia como ruido y gastaba
+metro y medio. Cuatro causas, todas silenciosas:
+
+1. **Faltaba el byte de modo `m` en `GS v 0`.** El comando es
+   `GS v 0 m xL xH yL yH [datos]`: sin la `m`, la impresora lee el `xL` como
+   modo (72 = invalido), descarta el raster y trata los ~50 KB siguientes como
+   comandos. Hay test del encabezado para que no vuelva a pasar.
+2. **El ancho era 640 dots y el cabezal imprime 72 mm = 576 dots.** La
+   PPT305BT es de 80 mm de PAPEL pero su maximo de impresion es 72 mm
+   (ficha tecnica). Con 640 el sobrante se enredaba con la linea siguiente.
+3. **El raster iba en un solo comando.** El SDK del fabricante
+   (`posprinterconnectandsendsdk.jar`) lo parte en **tiras de 24 filas**, un
+   `GS v 0` por tira. Con un solo comando (o tiras de 128) la impresora
+   imprimia la imagen y despues volvia a interpretar el sobrante como texto.
+4. **El envio era un solo `write()` de 50 KB** y a ~83 KB/s, mas rapido de lo
+   que la impresora consume (70 mm/s ≈ 40 KB/s). Ahora va en trozos de 1 KB
+   con 50 ms de pausa y una pausa antes de cerrar el socket.
+
+Ademas: la app **detecta sola** la impresora conectada (prueba la configurada,
+despues las que por nombre parecen termica y al final el resto) y ya no le
+pregunta al operador cual usar.
+
+**Como se verifico sin poder leer el papel:** la app vuelca el ultimo payload
+en `ultimo-payload.bin`; un script lo renderiza a PNG y otro decodifica el QR
+(jsQR). Asi se comprobo que el QR es legible y que el payload mide lo que debe
+antes de gastar papel.
+
 ## Pendiente
 
 - [x] Confirmar modelos: la 3nStar PPT305BT del piloto sirve.
 - [ ] Catalogo final de impresoras certificadas (Epson/Brother sin validar).
 - [ ] Smoke test de impresion en cada modelo del catalogo.
-- [ ] Version 58 mm: hoy el ancho es fijo en 640 dots (80 mm).
+- [ ] Version 58 mm: hoy el ancho es fijo en 576 dots (72 mm, el maximo que
+      imprime la PPT305BT aunque el papel sea de 80 mm).
 - [ ] El PIN del comprobante va impreso como texto; evaluar si el casino
       exige el DTE en el ticket.
 
