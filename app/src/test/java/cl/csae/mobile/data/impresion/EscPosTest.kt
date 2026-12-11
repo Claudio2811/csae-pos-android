@@ -20,9 +20,11 @@ class EscPosTest {
     }
 
     @Test
-    fun `el ancho de la impresora es 640 dots a 203 DPI`() {
-        assertEquals(640, EscPos.ANCHO_DOTS)
-        assertEquals(80, EscPos.BYTES_POR_LINEA)
+    fun `el ancho de la impresora es 576 dots (72 mm a 203 DPI)`() {
+        // La PPT305BT imprime como maximo 72 mm, no 80: con 640 dots el
+        // sobrante se enreda con la linea siguiente y el ticket sale basura.
+        assertEquals(576, EscPos.ANCHO_DOTS)
+        assertEquals(72, EscPos.BYTES_POR_LINEA)
     }
 
     @Test
@@ -64,5 +66,34 @@ class EscPosTest {
     fun `un raster completamente blanco no tiene bits`() {
         val raster = EscPos.rasterBytes(64, 4) { _, _ -> false }
         assertTrue(raster.all { it == 0.toByte() })
+    }
+
+    @Test
+    fun `el encabezado del raster lleva el modo m despues de GS v 0`() {
+        // 16 dots de ancho = 2 bytes por linea; 2 filas.
+        val payload = EscPos.aBytes(16, 2) { x, y -> x == 0 && y == 0 }
+
+        // INIT(2) + CODEPAGE(3) + CHARSET(3) + FUENTE(3) + ALINEAR(3) = 14.
+        val i = 14
+        assertEquals(0x1D.toByte(), payload[i])     // GS
+        assertEquals(0x76.toByte(), payload[i + 1]) // v
+        assertEquals(0x30.toByte(), payload[i + 2]) // 0
+        assertEquals(0x00.toByte(), payload[i + 3]) // m = 0 (modo): OBLIGATORIO
+        assertEquals(2.toByte(), payload[i + 4])    // xL = 16 / 8
+        assertEquals(0.toByte(), payload[i + 5])    // xH
+        assertEquals(2.toByte(), payload[i + 6])    // yL = 2 filas
+        assertEquals(0.toByte(), payload[i + 7])    // yH
+
+        // Lo que sigue es el raster (xL * alto) y despues AVANZAR(3) + CORTAR(3).
+        val raster = payload.copyOfRange(i + 8, payload.size - 6)
+        assertEquals(2 * 2, raster.size)
+    }
+
+    @Test
+    fun `un raster todo blanco no manda imagen, solo avanza y corta`() {
+        val payload = EscPos.aBytes(16, 2) { _, _ -> false }
+        // 14 de encabezado + 3 de AVANZAR + 3 de CORTAR: sin GS v 0.
+        assertEquals(20, payload.size)
+        assertTrue(payload.none { it == 0x76.toByte() })
     }
 }

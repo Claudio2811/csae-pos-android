@@ -29,13 +29,22 @@ import java.io.ByteArrayOutputStream
  */
 object EscPos {
 
-    /** Ancho imprimible: 80 mm a 203 DPI = 640 dots. */
-    const val ANCHO_DOTS = 640
+    /**
+     * Ancho imprimible: 72 mm a 203 DPI (8 dots/mm) = 576 dots.
+     *
+     * OJO: la PPT305BT es de 80 mm de PAPEL, pero su cabezal imprime como
+     * maximo **72 mm** (ficha tecnica: "Max Printing Width 72mm"; el manual
+     * la da como ancho de etiqueta por defecto: 2.83" = 72 mm). Mandar un
+     * raster de 640 dots (80 mm) hace que los 64 dots sobrantes se enreden
+     * con la linea siguiente: el ticket sale como basura y lo que va al
+     * final (el QR) no llega a imprimirse.
+     */
+    const val ANCHO_DOTS = 576
 
     /** DPI de la PPT305BT. */
     const val DPI = 203
 
-    /** Bytes por linea del raster (640 dots / 8 bits). */
+    /** Bytes por linea del raster (576 dots / 8 bits). */
     const val BYTES_POR_LINEA = ANCHO_DOTS / 8
 
     private val INIT = byteArrayOf(0x1B, 0x40) // ESC @
@@ -53,26 +62,14 @@ object EscPos {
      * (umbral por luminancia) -> empaquetar en `GS v 0` -> avanzar -> cortar.
      */
     fun aBytes(bitmap: Bitmap): ByteArray {
-        val out = ByteArrayOutputStream()
-        out.write(INIT)
-        out.write(CODEPAGE)
-        out.write(CHARSET)
-        out.write(FUENTE)
-        out.write(ALINEAR_IZQUIERDA)
-
-        if (bitmap.width <= 0 || bitmap.height <= 0) {
-            // Bitmap vacio: no enviamos raster, solo cortamos.
-            out.write(AVANZAR)
-            out.write(CORTAR)
-            return out.toByteArray()
-        }
+        if (bitmap.width <= 0 || bitmap.height <= 0) return sinRaster()
 
         // Escala al ancho de la impresora preservando el aspect ratio.
         val escala = ANCHO_DOTS.toFloat() / bitmap.width.toFloat()
         val alto = Math.max(1, Math.round(bitmap.height * escala))
         val escalado = Bitmap.createScaledBitmap(bitmap, ANCHO_DOTS, alto, true)
 
-        val raster = rasterBytes(ANCHO_DOTS, alto) { x, y ->
+        val bytes = aBytes(ANCHO_DOTS, alto) { x, y ->
             val pixel = escalado.getPixel(x, y)
             val lum = (0.299 * Color.red(pixel) +
                 0.587 * Color.green(pixel) +
@@ -81,7 +78,21 @@ object EscPos {
         }
 
         if (escalado !== bitmap) escalado.recycle()
+        return bytes
+    }
 
+    /**
+     * Payload ESC/POS completo desde un raster logico.
+     *
+     * Es la parte PURA (sin `Bitmap`), asi se puede testear en JVM: el
+     * encabezado del raster es justo donde se produce el error silencioso que
+     * deja el ticket como basura.
+     */
+    fun aBytes(ancho: Int, alto: Int, esNegro: (x: Int, y: Int) -> Boolean): ByteArray {
+        val out = ByteArrayOutputStream()
+        encabezado(out)
+
+        val raster = rasterBytes(ancho, alto, esNegro)
         if (raster.all { it == 0.toByte() }) {
             // Todo blanco: no tiene sentido mandar un raster vacio.
             out.write(AVANZAR)
@@ -89,19 +100,44 @@ object EscPos {
             return out.toByteArray()
         }
 
+        val bytesPorLinea = (ancho + 7) / 8
+
         // GS v 0 m xL xH yL yH [datos]
-        out.write(0x1D)
-        out.write(0x76)
-        out.write(0x30) // modo normal
-        out.write(BYTES_POR_LINEA and 0xFF)
-        out.write((BYTES_POR_LINEA shr 8) and 0xFF)
-        out.write(alto and 0xFF)
-        out.write((alto shr 8) and 0xFF)
+        //
+        // El byte `m` (modo) es OBLIGATORIO. Sin el, la impresora lee el `xL`
+        // como si fuera el modo (72 = invalido), descarta el raster y trata los
+        // ~50 KB siguientes como comandos: el ticket sale como basura y la
+        // impresora gasta metros de papel. Medido con la PPT305BT.
+        out.write(0x1D) // GS
+        out.write(0x76) // v
+        out.write(0x30) // 0
+        out.write(0x00) // m = 0 (normal)
+        out.write(bytesPorLinea and 0xFF) // xL
+        out.write((bytesPorLinea shr 8) and 0xFF) // xH
+        out.write(alto and 0xFF) // yL
+        out.write((alto shr 8) and 0xFF) // yH
         out.write(raster)
 
         out.write(AVANZAR)
         out.write(CORTAR)
         return out.toByteArray()
+    }
+
+    /** Payload sin raster: solo inicializa, avanza y corta. */
+    private fun sinRaster(): ByteArray {
+        val out = ByteArrayOutputStream()
+        encabezado(out)
+        out.write(AVANZAR)
+        out.write(CORTAR)
+        return out.toByteArray()
+    }
+
+    private fun encabezado(out: ByteArrayOutputStream) {
+        out.write(INIT)
+        out.write(CODEPAGE)
+        out.write(CHARSET)
+        out.write(FUENTE)
+        out.write(ALINEAR_IZQUIERDA)
     }
 
     /**

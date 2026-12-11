@@ -6,12 +6,14 @@ import android.bluetooth.BluetoothSocket
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.util.Log
 import androidx.core.content.ContextCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import javax.inject.Inject
@@ -50,6 +52,20 @@ class BluetoothSpp @Inject constructor(
 
         /** Timeout de conexion segun ADR-004. */
         const val TIMEOUT_CONEXION_MS = 3_000L
+
+        /** Timeout del envio: un comprobante con QR son ~50 KB por trozos. */
+        const val TIMEOUT_ENVIO_MS = 30_000L
+
+        /** Bytes por write(): el buffer del socket RFCOMM es mucho mas chico que un ticket. */
+        const val TROZO_BYTES = 1024
+
+        /** Pausa entre trozos para que la impresora alcance a consumir. */
+        const val PAUSA_ENTRE_TROZOS_MS = 12L
+
+        /** Pausa antes de cerrar el socket: si no, se pierde el final (el QR). */
+        const val PAUSA_ANTES_DE_CERRAR_MS = 250L
+
+        private const val TAG = "CSAE/print"
     }
 
     private val adaptador: BluetoothAdapter?
@@ -126,50 +142,34 @@ class BluetoothSpp @Inject constructor(
             try { adapter.cancelDiscovery() } catch (e: SecurityException) { }
 
             socket = device.createRfcommSocketToServiceRecord(UUID_SPP)
+            val canal = socket ?: return ResultadoImpresion.Error("No se pudo abrir el socket de la impresora")
 
-            val future = executor.submit<Boolean> {
-                socket.connect()
-                val out = socket.outputStream
-                out.write(bytes)
-                out.flush()
+            // 1) Conexion, con timeout corto: si la impresora esta apagada el
+            //    POS no se queda colgado esperando.
+            val fConectar = executor.submit<Boolean> { canal.connect(); true }
+            val errorConexion = esperar(fConectar, timeoutMs, esConexion = true)
+            if (errorConexion != null) return errorConexion
+
+            // 2) Envio POR TROZOS. Un comprobante con QR son ~50 KB y el buffer
+            //    del socket RFCOMM es mucho mas chico: un solo write() de ese
+            //    tamaño pierde bytes, la impresora se desincroniza y el ticket
+            //    sale como basura (sin el QR del final).
+            Log.i(TAG, "enviando ${bytes.size} bytes a $mac en trozos de $TROZO_BYTES")
+            val fEnviar = executor.submit<Boolean> {
+                val out = canal.outputStream
+                var offset = 0
+                while (offset < bytes.size) {
+                    val n = minOf(TROZO_BYTES, bytes.size - offset)
+                    out.write(bytes, offset, n)
+                    out.flush()
+                    offset += n
+                    if (offset < bytes.size) Thread.sleep(PAUSA_ENTRE_TROZOS_MS)
+                }
                 true
             }
+            val errorEnvio = esperar(fEnviar, TIMEOUT_ENVIO_MS, esConexion = false)
+            if (errorEnvio != null) return errorEnvio
 
-            val ok = try {
-                future.get(timeoutMs, TimeUnit.MILLISECONDS)
-            } catch (e: TimeoutException) {
-                future.cancel(true)
-                return ResultadoImpresion.Error(
-                    "La impresora no respondio a tiempo. Revisa que este encendida y emparejada."
-                )
-            } catch (e: ExecutionException) {
-                // `Future.get()` NO lanza la excepcion de la tarea: la ENVUELVE
-                // en ExecutionException. Un `socket.connect()` que falla con
-                // IOException (impresora apagada, fuera de alcance, socket
-                // cerrado) llega por ACA y no al `catch (e: IOException)` de
-                // abajo. Sin este catch la excepcion subia hasta el hilo
-                // principal y la app moria: en el POS eso deja al operador sin
-                // pantalla a mitad de turno.
-                val causa = e.cause
-                return ResultadoImpresion.Error(
-                    when (causa) {
-                        is IOException -> "No se pudo conectar con la impresora: ${causa.message ?: "sin detalle"}"
-                        is SecurityException -> "Falta el permiso de Bluetooth para imprimir"
-                        else -> "Error al imprimir: ${causa?.message ?: e.message ?: "sin detalle"}"
-                    }
-                )
-            } catch (e: InterruptedException) {
-                Thread.currentThread().interrupt()
-                return ResultadoImpresion.Error("La impresion fue interrumpida")
-            } catch (e: IOException) {
-                return ResultadoImpresion.Error(
-                    "No se pudo conectar con la impresora: ${e.message ?: "sin detalle"}"
-                )
-            } catch (e: SecurityException) {
-                return ResultadoImpresion.Error("Falta el permiso de Bluetooth para imprimir")
-            }
-
-            if (!ok) return ResultadoImpresion.Error("La impresora no confirmo la impresion")
             return ResultadoImpresion.Exito(bytes.size, device.name ?: mac)
         } catch (e: IOException) {
             return ResultadoImpresion.Error(
@@ -178,8 +178,51 @@ class BluetoothSpp @Inject constructor(
         } catch (e: SecurityException) {
             return ResultadoImpresion.Error("Falta el permiso de Bluetooth para imprimir")
         } finally {
+            // Pausa antes de cerrar: si el socket se cierra apenas se termina de
+            // escribir, la impresora puede perder el final del ticket (el QR va
+            // al final).
+            try { Thread.sleep(PAUSA_ANTES_DE_CERRAR_MS) } catch (e: InterruptedException) { }
             try { socket?.close() } catch (e: IOException) { }
             executor.shutdown()
         }
+    }
+
+    /**
+     * Espera un `Future` y traduce sus fallos a un [ResultadoImpresion.Error].
+     * Devuelve `null` si la tarea termino bien.
+     *
+     * `Future.get()` NO lanza la excepcion de la tarea: la ENVUELVE en
+     * `ExecutionException`. Un `socket.connect()` que falla con IOException
+     * (impresora apagada, fuera de alcance, socket cerrado) llega por ahi; sin
+     * este catch la excepcion subia hasta el hilo principal y la app moria.
+     */
+    private fun esperar(
+        future: Future<Boolean>,
+        timeoutMs: Long,
+        esConexion: Boolean,
+    ): ResultadoImpresion.Error? = try {
+        val ok = future.get(timeoutMs, TimeUnit.MILLISECONDS)
+        if (ok) null else ResultadoImpresion.Error("La impresora no confirmo la impresion")
+    } catch (e: TimeoutException) {
+        future.cancel(true)
+        ResultadoImpresion.Error(
+            if (esConexion) {
+                "La impresora no respondio a tiempo. Revisa que este encendida y emparejada."
+            } else {
+                "La impresora dejo de responder mientras se enviaba el ticket."
+            }
+        )
+    } catch (e: ExecutionException) {
+        val causa = e.cause
+        ResultadoImpresion.Error(
+            when (causa) {
+                is IOException -> "No se pudo conectar con la impresora: ${causa.message ?: "sin detalle"}"
+                is SecurityException -> "Falta el permiso de Bluetooth para imprimir"
+                else -> "Error al imprimir: ${causa?.message ?: e.message ?: "sin detalle"}"
+            }
+        )
+    } catch (e: InterruptedException) {
+        Thread.currentThread().interrupt()
+        ResultadoImpresion.Error("La impresion fue interrumpida")
     }
 }
