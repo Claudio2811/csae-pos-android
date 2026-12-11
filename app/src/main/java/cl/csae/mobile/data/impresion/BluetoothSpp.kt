@@ -154,6 +154,7 @@ class BluetoothSpp @Inject constructor(
             //    del socket RFCOMM es mucho mas chico: un solo write() de ese
             //    tamaño pierde bytes, la impresora se desincroniza y el ticket
             //    sale como basura (sin el QR del final).
+            volcarDiagnostico(bytes)
             Log.i(TAG, "enviando ${bytes.size} bytes a $mac en trozos de $TROZO_BYTES")
             val fEnviar = executor.submit<Boolean> {
                 val out = canal.outputStream
@@ -184,6 +185,25 @@ class BluetoothSpp @Inject constructor(
             try { Thread.sleep(PAUSA_ANTES_DE_CERRAR_MS) } catch (e: InterruptedException) { }
             try { socket?.close() } catch (e: IOException) { }
             executor.shutdown()
+        }
+    }
+
+    /**
+     * Guarda el ultimo payload enviado para poder inspeccionarlo.
+     *
+     * El papel no se puede "leer" desde la app: cuando un ticket sale mal, lo
+     * unico que permite saber QUE se mando es el payload. Queda en el directorio
+     * externo de la app (`ultimo-payload.bin`) y se sobrescribe en cada impresion.
+     * Nunca puede romper la impresion: si falla, se ignora.
+     */
+    private fun volcarDiagnostico(bytes: ByteArray) {
+        try {
+            val dir = context.getExternalFilesDir(null) ?: return
+            val archivo = java.io.File(dir, "ultimo-payload.bin")
+            archivo.writeBytes(bytes)
+            Log.i(TAG, "payload de diagnostico en ${archivo.absolutePath}")
+        } catch (e: Exception) {
+            Log.w(TAG, "no se pudo guardar el payload de diagnostico: ${e.message}")
         }
     }
 
