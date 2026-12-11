@@ -47,6 +47,15 @@ object EscPos {
     /** Bytes por linea del raster (576 dots / 8 bits). */
     const val BYTES_POR_LINEA = ANCHO_DOTS / 8
 
+    /**
+     * Filas por bloque de `GS v 0`.
+     *
+     * Un ticket con QR son ~765 filas. Mandarlas en un solo comando hacia que
+     * la PPT305BT imprimiera la imagen y despues volcara el sobrante como texto
+     * (medio metro de basura). 128 filas x 72 bytes = 9 KB por bloque.
+     */
+    const val BLOQUE_FILAS = 128
+
     private val INIT = byteArrayOf(0x1B, 0x40) // ESC @
     private val CODEPAGE = byteArrayOf(0x1B, 0x74, 0x00) // ESC t 0 (PC437)
     private val CHARSET = byteArrayOf(0x1B, 0x52, 0x00) // ESC R 0 (USA)
@@ -108,15 +117,30 @@ object EscPos {
         // como si fuera el modo (72 = invalido), descarta el raster y trata los
         // ~50 KB siguientes como comandos: el ticket sale como basura y la
         // impresora gasta metros de papel. Medido con la PPT305BT.
-        out.write(0x1D) // GS
-        out.write(0x76) // v
-        out.write(0x30) // 0
-        out.write(0x00) // m = 0 (normal)
-        out.write(bytesPorLinea and 0xFF) // xL
-        out.write((bytesPorLinea shr 8) and 0xFF) // xH
-        out.write(alto and 0xFF) // yL
-        out.write((alto shr 8) and 0xFF) // yH
-        out.write(raster)
+        //
+        // Ademas el raster va en BLOQUES de [BLOQUE_FILAS] filas, cada uno con su
+        // propio encabezado. Con un solo `GS v 0` de 765 filas la PPT305BT
+        // imprimia la imagen correcta y DESPUES volcaba el sobrante como texto
+        // (otro medio metro de basura). Por bloques no le queda nada por
+        // reinterpretar.
+        var fila = 0
+        while (fila < alto) {
+            val filasBloque = minOf(BLOQUE_FILAS, alto - fila)
+            val desde = fila * bytesPorLinea
+            val hasta = desde + filasBloque * bytesPorLinea
+
+            out.write(0x1D) // GS
+            out.write(0x76) // v
+            out.write(0x30) // 0
+            out.write(0x00) // m = 0 (normal)
+            out.write(bytesPorLinea and 0xFF) // xL
+            out.write((bytesPorLinea shr 8) and 0xFF) // xH
+            out.write(filasBloque and 0xFF) // yL
+            out.write((filasBloque shr 8) and 0xFF) // yH
+            out.write(raster, desde, hasta - desde)
+
+            fila += filasBloque
+        }
 
         out.write(AVANZAR)
         out.write(CORTAR)

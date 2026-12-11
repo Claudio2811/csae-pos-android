@@ -96,4 +96,23 @@ class EscPosTest {
         assertEquals(20, payload.size)
         assertTrue(payload.none { it == 0x76.toByte() })
     }
+
+    @Test
+    fun `un raster alto se parte en bloques de 128 filas`() {
+        // 300 filas -> 128 + 128 + 44. Cada bloque lleva su propio GS v 0.
+        val payload = EscPos.aBytes(16, 300) { x, y -> x == 0 && y == 0 }
+
+        val esperado = 14 + (8 + 2 * 128) + (8 + 2 * 128) + (8 + 2 * 44) + 6
+        assertEquals(esperado, payload.size)
+
+        // El primer bloque declara 128 filas en su yL.
+        assertEquals(128.toByte(), payload[14 + 6])
+        // El segundo bloque arranca despues del primero y tambien declara 128.
+        val segundo = 14 + 8 + 2 * 128
+        assertEquals(0x1D.toByte(), payload[segundo])
+        assertEquals(128.toByte(), payload[segundo + 6])
+        // El ultimo declara las 44 que sobran.
+        val tercero = segundo + 8 + 2 * 128
+        assertEquals(44.toByte(), payload[tercero + 6])
+    }
 }
