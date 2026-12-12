@@ -22,6 +22,14 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
+
+      # `gradle.properties` fija `org.gradle.java.home` a la ruta del JDK 21 de
+      # la maquina de desarrollo (Windows) para que Android Studio no use Java 25.
+      # Esa ruta no existe en el runner de Linux y rompe el build con
+      # "Java home supplied is invalid". En CI se usa el JDK de setup-java.
+      - name: Neutralizar org.gradle.java.home (ruta de Windows)
+        run: sed -i '/^org.gradle.java.home=/d' gradle.properties
+
       - name: Tests unitarios
         run: ./gradlew :app:testDebugUnitTest
       - name: Build de debug
@@ -39,6 +47,9 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
+
+      - name: Neutralizar org.gradle.java.home (ruta de Windows)
+        run: sed -i '/^org.gradle.java.home=/d' gradle.properties
 
       - name: Verificar que estan los secrets de firma
         env:
