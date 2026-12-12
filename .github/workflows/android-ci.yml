@@ -1,0 +1,85 @@
+name: Android CI
+
+# El repo no tenia CI: cada build y cada firma se hacian a mano en una maquina.
+# Esto corre los tests y el build de debug en cada push, y genera el release
+# FIRMADO a mano (workflow_dispatch) cuando estan los secrets del keystore.
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Tests + build de debug
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Tests unitarios
+        run: ./gradlew :app:testDebugUnitTest
+      - name: Build de debug
+        run: ./gradlew :app:assembleDebug
+
+  release:
+    name: Release firmado
+    needs: test
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Verificar que estan los secrets de firma
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::Falta el secret ANDROID_KEYSTORE_BASE64."
+            echo "Se genera en la maquina con: base64 -w0 app/keystore/<archivo>.jks"
+            echo "y se carga con: gh secret set ANDROID_KEYSTORE_BASE64 --repo Claudio2811/csae-pos-android"
+            exit 1
+          fi
+
+      - name: Escribir el keystore y keystore.properties
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          mkdir -p app/keystore
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > app/keystore/csae-release.jks
+          {
+            echo "RELEASE_STORE_FILE=keystore/csae-release.jks"
+            echo "RELEASE_STORE_PASSWORD=$STORE_PASSWORD"
+            echo "RELEASE_KEY_ALIAS=$KEY_ALIAS"
+            echo "RELEASE_KEY_PASSWORD=$KEY_PASSWORD"
+          } > app/keystore.properties
+
+      - name: Build del release firmado
+        run: ./gradlew :app:assembleRelease
+
+      - name: Publicar el APK en un release borrador
+        # Borrador a proposito: el repo es publico y el APK no se publica sin
+        # que alguien lo revise.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="release-$(date -u +%Y%m%d-%H%M)"
+          gh release create "$tag" \
+            --draft \
+            --title "CSAE POS ($tag)" \
+            --notes "Release firmado generado por CI." \
+            app/build/outputs/apk/release/app-release.apk
+          echo "APK publicado en el release borrador $tag"

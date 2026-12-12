@@ -192,6 +192,9 @@ interface PosApi {
         @Query("comensal_id") comensalId: String,
         @Query("estado") estado: String? = "activa",
         @Query("limit") limit: Int = 200,
+        // Solo lo que el casino habilito para esa empresa: el backend rechaza
+        // lo demas al registrar y el operador no debe poder ofrecerlo.
+        @Query("solo_habilitados") soloHabilitados: Boolean = true,
     ): AsignacionesResponse
 
     /** Registra consumos (batch). HTTP 200 aunque un item falle: hay que
