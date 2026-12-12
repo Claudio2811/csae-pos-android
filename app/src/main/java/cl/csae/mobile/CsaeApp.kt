@@ -22,6 +22,14 @@ import javax.inject.Inject
 class CsaeApp : Application(), Configuration.Provider {
 
     @Inject lateinit var workerFactory: HiltWorkerFactory
+    @Inject lateinit var syncManager: cl.csae.mobile.data.consumos.ConsumoSyncManager
+
+    override fun onCreate() {
+        super.onCreate()
+        // La cola de consumos se vacia sola: sin esto solo se reintentaba
+        // cuando el operador registraba otro consumo que tambien fallaba.
+        syncManager.schedulePeriodic()
+    }
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()

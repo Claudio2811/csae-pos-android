@@ -62,5 +62,14 @@ data class ConsumoEntity(
     @ColumnInfo(name = "last_sync_attempt_at") val lastSyncAttemptAt: Long? = null,
     /** Mensaje de error del ultimo intento fallido. */
     @ColumnInfo(name = "last_sync_error") val lastSyncError: String? = null,
+    /**
+     * true si el backend lo rechazo de forma DEFINITIVA (conflicto de reglas o
+     * referencia invalida). No se reintenta mas: queda fuera de `findPending()`.
+     *
+     * No se borra la fila (antes se borraba): el operador tiene que poder ver
+     * que el consumo existio y por que no entro, y una fila "envenenada" que se
+     * reenvia eternamente bloquea la cola.
+     */
+    @ColumnInfo(name = "descartado") val descartado: Boolean = false,
     @ColumnInfo(name = "observaciones") val observaciones: String? = null,
 )

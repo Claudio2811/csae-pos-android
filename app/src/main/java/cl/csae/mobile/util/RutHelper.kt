@@ -13,8 +13,10 @@ package cl.csae.mobile.util
 //  - RUT "1-9"         -> body "1"       -> PIN "0001" (pad con ceros)
 //
 // El cliente usa esto SOLO para auto-sugerir el PIN en la UI (el
-// comensal solo confirma). El server SIEMPRE recomputa y compara -
-// si discrepan, el server manda.
+// comensal solo confirma). OJO: el server NO recomputa el PIN: valida contra
+// `comensal.pin_hash` (PBKDF2). Si el PIN de la base no es el derivado del
+// RUT, la sugerencia no sirve (por eso el seed y la migracion de PINs tienen
+// que usar esta misma regla).
 object RutHelper {
 
     /** Canoniza un RUT removiendo puntos, guion, espacios y dejando
@@ -34,6 +36,19 @@ object RutHelper {
     fun canonizarConDv(rut: String): String {
         val limpio = rut.trim().replace(".", "").replace(" ", "").uppercase()
         val guion = limpio.lastIndexOf('-')
+        if (guion < 0) {
+            // Sin guion ("123456785"): el backend compara el RUT LITERAL contra
+            // `comensal.rut`, que se guarda canonico CON guion. Sin insertarlo,
+            // el operador que tipea el RUT sin guion recibe "Comensal no
+            // encontrado" aunque exista.
+            if (limpio.length >= 2 &&
+                limpio.dropLast(1).all { it.isDigit() } &&
+                (limpio.last().isDigit() || limpio.last() == 'K')
+            ) {
+                return limpio.dropLast(1) + "-" + limpio.last()
+            }
+            return limpio
+        }
         if (guion < 1) return limpio
         val cuerpo = limpio.substring(0, guion)
         val dv = limpio.substring(guion + 1)

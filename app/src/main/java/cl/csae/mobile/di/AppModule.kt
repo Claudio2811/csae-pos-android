@@ -5,6 +5,8 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.room.Room
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import cl.csae.mobile.data.auth.AuthApi
 import cl.csae.mobile.data.auth.AuthInterceptor
 import cl.csae.mobile.data.auth.EncryptedSecureTokenStore
@@ -114,11 +116,30 @@ object NetworkModule {
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
 
+    /**
+     * v3 -> v4: se agrega `consumos.descartado`.
+     *
+     * Es ADITIVA (no toca datos): la cola de consumos pendientes sobrevive al
+     * upgrade. Antes se usaba `fallbackToDestructiveMigration()`, que borra la
+     * base entera en cada bump de version: se perdian en silencio los consumos
+     * que estaban esperando para subirse (plata).
+     */
+    private val MIGRATION_3_4 = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "ALTER TABLE consumos ADD COLUMN descartado INTEGER NOT NULL DEFAULT 0"
+            )
+        }
+    }
+
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): CsaeDatabase =
         Room.databaseBuilder(context, CsaeDatabase::class.java, "csae.db")
-            .fallbackToDestructiveMigration()
+            .addMigrations(MIGRATION_3_4)
+            // SIN fallbackToDestructiveMigration(): si una version futura no
+            // trae su migracion, Room falla al abrir en vez de borrar la cola.
+            // Perder consumos en silencio es peor que no poder abrir la app.
             .build()
 
     @Provides

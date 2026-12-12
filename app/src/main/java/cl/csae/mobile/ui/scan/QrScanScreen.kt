@@ -57,6 +57,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import cl.csae.mobile.data.qr.QrPayload
 import java.util.concurrent.Executors
 
@@ -231,13 +233,29 @@ private fun CameraPreview(
 
     val previewView = remember { PreviewView(context) }
     val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
+    // Se guarda la instancia para poder soltar la camara al salir de la pantalla.
+    val cameraProvider = remember { mutableStateOf<ProcessCameraProvider?>(null) }
     DisposableEffect(Unit) {
-        onDispose { cameraExecutor.shutdown() }
+        onDispose {
+            // Sin esto la camara queda ligada y ENCENDIDA al salir del escaner:
+            // antes solo se cerraban el scanner de ML Kit y el executor.
+            try {
+                cameraProvider.value?.unbindAll()
+            } catch (e: Exception) {
+                android.util.Log.w("QrScan", "No se pudo soltar la camara: ${e.message}")
+            }
+            cameraExecutor.shutdown()
+        }
     }
 
     LaunchedEffect(previewView) {
         try {
-            val cameraProvider = ProcessCameraProvider.getInstance(context).get()
+            // `get()` bloquea: se resuelve fuera del hilo principal para no
+            // congelar la UI (y arriesgar un ANR) al abrir el escaner.
+            val provider = withContext(Dispatchers.IO) {
+                ProcessCameraProvider.getInstance(context).get()
+            }
+            cameraProvider.value = provider
             val preview = Preview.Builder().build().also {
                 it.setSurfaceProvider(previewView.surfaceProvider)
             }
@@ -246,8 +264,8 @@ private fun CameraPreview(
                 .build()
                 .also { it.setAnalyzer(cameraExecutor, QrScanAnalyzer(barcodeScanner, onQrDetectado)) }
 
-            cameraProvider.unbindAll()
-            cameraProvider.bindToLifecycle(
+            provider.unbindAll()
+            provider.bindToLifecycle(
                 lifecycleOwner,
                 CameraSelector.DEFAULT_BACK_CAMERA,
                 preview,

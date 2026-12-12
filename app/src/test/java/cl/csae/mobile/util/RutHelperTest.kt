@@ -57,7 +57,10 @@ class RutHelperTest {
     @Test
     fun `canonizarConDv deja intacto lo que no parece un RUT`() {
         assertEquals("", RutHelper.canonizarConDv(""))
-        assertEquals("123456785", RutHelper.canonizarConDv("123456785"))
+        // Sin guion el ultimo caracter es el DV: se inserta el guion, porque el
+        // backend compara el RUT LITERAL contra `comensal.rut` (canonico con
+        // guion) y "123456785" no encontraria a nadie.
+        assertEquals("12345678-5", RutHelper.canonizarConDv("123456785"))
         // El DV tiene que ser un digito o una K: "abc-1" no es un RUT, asi
         // que se devuelve tal cual (en mayusculas, como hace canonizar).
         assertEquals("ABC-1", RutHelper.canonizarConDv("abc-1"))

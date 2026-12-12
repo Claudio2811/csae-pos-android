@@ -52,7 +52,7 @@ class FakeConsumoDao : ConsumoDao {
 
     override suspend fun findPending(): List<ConsumoEntity> {
         findPendingCallCount++
-        return itemsFlow.value.filter { !it.synced }
+        return itemsFlow.value.filter { !it.synced && !it.descartado }
     }
 
     override suspend fun countForComensalServicioFecha(
@@ -95,10 +95,21 @@ class FakeConsumoDao : ConsumoDao {
         }
     }
 
+    var markDescartadoCallCount = 0
+        private set
+
+    override suspend fun markDescartado(id: String, attemptAt: Long, error: String) {
+        markDescartadoCallCount++
+        itemsFlow.value = itemsFlow.value.map {
+            if (it.id == id) it.copy(descartado = true, lastSyncAttemptAt = attemptAt, lastSyncError = error)
+            else it
+        }
+    }
+
     override suspend fun findById(id: String): ConsumoEntity? =
         itemsFlow.value.firstOrNull { it.id == id }
 
-    override suspend fun countPending(): Int = itemsFlow.value.count { !it.synced }
+    override suspend fun countPending(): Int = itemsFlow.value.count { !it.synced && !it.descartado }
 
     override fun observeByComensal(comensalId: String): Flow<List<ConsumoEntity>> =
         MutableStateFlow(itemsFlow.value.filter { it.comensalId == comensalId })

@@ -98,16 +98,20 @@ class ConsumoSyncWorker @AssistedInject constructor(
                             )
                         }
                         resultado.esConflict -> {
-                            consumoDao.markSyncAttemptFailed(
+                            // Rechazo DEFINITIVO (regla de negocio): no se
+                            // reintenta mas. Antes se dejaba la fila en
+                            // `synced=0` y se reenviaba en cada corrida para
+                            // siempre, bloqueando la cola.
+                            consumoDao.markDescartado(
                                 resultado.clientId, now, resultado.error ?: "conflicto de reglas de negocio",
                             )
-                            Log.w(TAG, "consumo ${resultado.clientId} en conflicto: ${resultado.error}")
+                            Log.w(TAG, "consumo ${resultado.clientId} descartado por conflicto: ${resultado.error}")
                         }
                         resultado.esError -> {
-                            consumoDao.markSyncAttemptFailed(
+                            consumoDao.markDescartado(
                                 resultado.clientId, now, resultado.error ?: "error al registrar el consumo",
                             )
-                            Log.w(TAG, "consumo ${resultado.clientId} con error: ${resultado.error}")
+                            Log.w(TAG, "consumo ${resultado.clientId} descartado por error: ${resultado.error}")
                         }
                         else -> {
                             consumoDao.markSyncAttemptFailed(
@@ -122,7 +126,10 @@ class ConsumoSyncWorker @AssistedInject constructor(
                 val errorMsg = "HTTP $code: ${e.message()}"
                 Log.w(TAG, "lote de ${lote.size} consumos fallo sync: $errorMsg")
                 for (c in lote) consumoDao.markSyncAttemptFailed(c.id, now, errorMsg)
-                if (code in 500..599 || code == 408 || code == 429) {
+                // 401/403 = token expirado o sin permiso: es TRANSITORIO, se
+                // reintenta cuando el operador vuelve a loguearse. Antes se
+                // devolvia success() y WorkManager no volvia a intentarlo nunca.
+                if (code in 500..599 || code == 408 || code == 429 || code == 401 || code == 403) {
                     hasTransientFailure = true
                 }
             } catch (e: IOException) {

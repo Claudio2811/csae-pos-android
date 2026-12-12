@@ -242,7 +242,15 @@ class PosRepository @Inject constructor(
                     )
                 }
                 else -> {
-                    consumoDao.delete(localId)
+                    // Estado desconocido: NO se borra el consumo. Borrarlo seria
+                    // perder la venta por un estado que no sabemos interpretar.
+                    // Queda en la cola y se reintenta.
+                    consumoDao.markSyncAttemptFailed(
+                        id = localId,
+                        attemptAt = System.currentTimeMillis(),
+                        error = "Estado inesperado del push: ${resultado.status}",
+                    )
+                    syncScheduler.enqueueSyncIfNeeded()
                     throw IllegalStateException("Estado inesperado del push: ${resultado.status}")
                 }
             }
@@ -251,8 +259,26 @@ class PosRepository @Inject constructor(
         } catch (e: Exception) {
             // 5xx o red: dejar pending + encolar el worker (comportamiento offline).
             val apiEx = ApiErrorExtractor.extractTyped(e)
+            if (apiEx.code == 401 || apiEx.code == 403) {
+                // Token expirado o sin permiso: NO es un rechazo del consumo.
+                // Antes se borraba la fila local y la venta se perdia: ni en la
+                // cola ni en el servidor. Queda pendiente y se sube sola cuando
+                // el operador vuelva a iniciar sesion.
+                consumoDao.markSyncAttemptFailed(
+                    id = localId,
+                    attemptAt = System.currentTimeMillis(),
+                    error = "Sesion expirada (HTTP ${apiEx.code})",
+                )
+                syncScheduler.enqueueSyncIfNeeded()
+                throw PosConsumoRechazadoException(
+                    mensaje = "Tu sesion expiro. Vuelve a iniciar sesion: el consumo quedo " +
+                        "guardado y se subira solo.",
+                    code = apiEx.code,
+                    detail = apiEx.detail,
+                )
+            }
             if (apiEx.code != 0 && apiEx.code in 400..499) {
-                // 4xx de HTTP (no de results): el backend rechazo el body entero.
+                // 4xx DEFINITIVO (400/409/422): el backend rechazo el body entero.
                 consumoDao.delete(localId)
                 throw PosConsumoRechazadoException(
                     mensaje = apiEx.mensajeParaOperador(),
@@ -376,7 +402,10 @@ class PosRepository @Inject constructor(
             val srv = catalogo.findServicio(a.servicioId) ?: continue
             val empresa = catalogo.findEmpresa(a.empresaId)
             val contrato = catalogo.findContrato(a.contratoId)
-            val precio = a.precio?.toLong() ?: srv.precioBase.toLong()
+            // El precio del backend es REAL: truncar con toLong() mostraria
+            // 3.500,5 como 3.500 y el ticket imprimiria un monto distinto del
+            // que se cobra. Se redondea.
+            val precio = a.precio?.let { Math.round(it) } ?: Math.round(srv.precioBase)
             servicios += ServicioPOS(
                 servicioId = a.servicioId,
                 codigo = srv.codigo,

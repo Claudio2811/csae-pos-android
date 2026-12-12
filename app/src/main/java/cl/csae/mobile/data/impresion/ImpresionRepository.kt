@@ -105,7 +105,11 @@ class ImpresionRepository @Inject constructor(
         for (mac in macs) {
             when (val r = bluetooth.enviar(mac, bytes)) {
                 is ResultadoImpresion.Exito -> {
-                    preferencias.guardarMac(mac)
+                    // Solo se guarda si NO habia ninguna configurada: si el
+                    // operador ya eligio una, la autodeteccion no debe
+                    // pisasela (con dos impresoras en el local, la preferencia
+                    // cambiaria sola en cada impresion).
+                    if (preferencias.mac() == null) preferencias.guardarMac(mac)
                     return r
                 }
                 is ResultadoImpresion.Error -> {

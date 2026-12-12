@@ -3,9 +3,11 @@ package cl.csae.mobile.data.consumos
 import android.content.Context
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.TimeUnit
@@ -57,7 +59,35 @@ class ConsumoSyncManager @Inject constructor(
         )
     }
 
+    /**
+     * Reintento PERIODICO: la cola se vacia sola aunque nadie registre un
+     * consumo nuevo.
+     *
+     * Sin esto, un corte de red dejaba el backlog sin subir hasta que el
+     * operador registrara OTRO consumo que tambien fallara por red (el unico
+     * lugar desde donde se encolaba el worker).
+     */
+    fun schedulePeriodic() {
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+
+        val request = PeriodicWorkRequestBuilder<ConsumoSyncWorker>(
+            15, // minimo que acepta WorkManager
+            TimeUnit.MINUTES,
+        )
+            .setConstraints(constraints)
+            .build()
+
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            UNIQUE_PERIODIC_NAME,
+            ExistingPeriodicWorkPolicy.KEEP,
+            request,
+        )
+    }
+
     companion object {
         const val UNIQUE_WORK_NAME = "consumo-sync-worker"
+        const val UNIQUE_PERIODIC_NAME = "consumo-sync-periodico"
     }
 }

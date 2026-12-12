@@ -32,11 +32,11 @@ import cl.csae.mobile.data.servicios.ServicioEntity
 //  - `consumos`: v3 (comensal_id + empresa_id + contrato_id en vez de
 //    membresia_id; el id local es el client_id de idempotencia).
 //
-// El DatabaseModule usa `fallbackToDestructiveMigration()`: Room borra y
-// recrea la BD al detectar el schema mismatch. Esto esta OK porque TODO el
-// cache es reproducible (se baja del backend con GET /api/v1/sync/pull).
-// OJO: al bumpear la version se borra la cola local de consumos pendientes
-// (synced=0). Es aceptable en un port, pero hay que decirlo.
+// **v3 -> v4 (2026-12-11):** se agrega `consumos.descartado` para poder marcar
+// un consumo rechazado de forma definitiva sin borrarlo ni dejar que se reenvie
+// eternamente. Es la PRIMERA migracion real: hasta v3 se usaba
+// `fallbackToDestructiveMigration()`, que borra la base entera (incluida la cola
+// de consumos pendientes) en cada upgrade de esquema.
 @Database(
     entities = [
         ComensalEntity::class,
@@ -46,7 +46,7 @@ import cl.csae.mobile.data.servicios.ServicioEntity
         ContratoEntity::class,
         ConsumoEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class CsaeDatabase : RoomDatabase() {
