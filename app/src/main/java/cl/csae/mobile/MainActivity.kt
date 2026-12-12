@@ -36,6 +36,9 @@ import cl.csae.mobile.nav.AppNavGraph
 import cl.csae.mobile.nav.Routes
 import cl.csae.mobile.ui.theme.CsaeTheme
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 
 /**
  * **Sprint Mobile 1 (2026-08-16):** Activity principal.
@@ -67,6 +70,8 @@ import dagger.hilt.android.AndroidEntryPoint
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
+    @Inject lateinit var kioskoPin: cl.csae.mobile.data.config.KioskoPinRepository
+
     private var showExitDialog by mutableStateOf(false)
     private var pinError by mutableStateOf<String?>(null)
 
@@ -81,6 +86,14 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         applyKioskoFullscreen()
+
+        // El PIN de salida del kiosco lo define el casino en el backend: se
+        // trae el hash (y queda cacheado para funcionar sin red). El PIN en
+        // claro NO vive en la app.
+        lifecycleScope.launch {
+            kioskoPin.cargarDeCache()
+            kioskoPin.refrescar()
+        }
 
         setContent {
             CsaeTheme {
@@ -117,14 +130,19 @@ class MainActivity : ComponentActivity() {
                             pinError = null
                         },
                         onConfirm = { enteredPin ->
-                            if (enteredPin == KIOSKO_ADMIN_PIN) {
-                                showExitDialog = false
-                                pinError = null
-                                // Cerramos la app. El operador tiene que
-                                // reabrir desde el launcher.
-                                finish()
-                            } else {
-                                pinError = "PIN incorrecto."
+                            when {
+                                !kioskoPin.estaConfigurado() -> {
+                                    pinError = "El casino todavia no configuro el PIN de salida. " +
+                                        "Definilo en el dashboard (Configuracion > Kiosco)."
+                                }
+                                kioskoPin.verificar(enteredPin) -> {
+                                    showExitDialog = false
+                                    pinError = null
+                                    // Cerramos la app. El operador tiene que
+                                    // reabrir desde el launcher.
+                                    finish()
+                                }
+                                else -> pinError = "PIN incorrecto."
                             }
                         },
                     )
@@ -168,16 +186,6 @@ class MainActivity : ComponentActivity() {
 
         // Mantener la pantalla encendida mientras la app esta al frente.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-    }
-
-    companion object {
-        /**
-         * **F51 (2026-08-17, MVP):** PIN admin hardcoded para salir del
-         * modo kiosko. En produccion se debe leer de un canal seguro
-         * (configuracion remota, MDM, KeyStore-backed). Por ahora
-         * es un valor fijo facil de cambiar.
-         */
-        const val KIOSKO_ADMIN_PIN = "1234"
     }
 }
 

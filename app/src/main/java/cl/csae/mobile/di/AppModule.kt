@@ -106,6 +106,8 @@ object NetworkModule {
 
     @Provides @Singleton fun provideAuthApi(r: Retrofit): AuthApi = r.create(AuthApi::class.java)
     @Provides @Singleton fun providePosApi(r: Retrofit): PosApi = r.create(PosApi::class.java)
+    @Provides @Singleton fun provideConfigApi(r: Retrofit): cl.csae.mobile.data.config.ConfigApi =
+        r.create(cl.csae.mobile.data.config.ConfigApi::class.java)
     /** Catalogo: un solo endpoint (pull) reemplaza /comensales + /servicios. */
     @Provides @Singleton fun provideCatalogoApi(r: Retrofit): CatalogoApi = r.create(CatalogoApi::class.java)
     /** Kiosco (Totem): vive bajo /portal-api/kiosko con token de comensal. */
