@@ -156,6 +156,9 @@ dependencies {
     // Room
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
+    // SQLCipher + androidx.sqlite: base local cifrada en reposo.
+    implementation(libs.sqlcipher.android)
+    implementation(libs.androidx.sqlite.ktx)
     ksp(libs.androidx.room.compiler)
 
     // DataStore

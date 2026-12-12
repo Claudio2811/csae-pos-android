@@ -134,15 +134,113 @@ object DatabaseModule {
         }
     }
 
-    @Provides
-    @Singleton
-    fun provideDatabase(@ApplicationContext context: Context): CsaeDatabase =
-        Room.databaseBuilder(context, CsaeDatabase::class.java, "csae.db")
+    private const val TAG_DB = "CsaeDB"
+    private const val NOMBRE_DB = "csae.db"
+
+    private fun builder(context: Context) =
+        Room.databaseBuilder(context, CsaeDatabase::class.java, NOMBRE_DB)
             .addMigrations(MIGRATION_3_4)
             // SIN fallbackToDestructiveMigration(): si una version futura no
             // trae su migracion, Room falla al abrir en vez de borrar la cola.
             // Perder consumos en silencio es peor que no poder abrir la app.
-            .build()
+
+    @Provides
+    @Singleton
+    fun provideDatabase(
+        @ApplicationContext context: Context,
+        clave: cl.csae.mobile.data.db.ClaveBaseDatos,
+    ): CsaeDatabase {
+        val passphrase = clave.passphrase()
+        if (passphrase == null) {
+            // Sin Keystore no hay cifrado posible. Se abre la base tal cual: es
+            // preferible a cifrarla con una clave que despues no se puede volver
+            // a obtener (la app se quedaria sin datos para siempre).
+            android.util.Log.w(TAG_DB, "Base local SIN cifrar: Keystore no disponible")
+            return builder(context).build()
+        }
+
+        val factory = net.zetetic.database.sqlcipher.SupportOpenHelperFactory(passphrase)
+
+        // La base que ya existia en el dispositivo esta en texto plano: SQLCipher
+        // no la puede abrir, asi que se copia a una cifrada antes del primer uso.
+        if (cl.csae.mobile.data.db.MigracionCifrado.hayBasePlana(context)) {
+            val migrada = migrarACifrada(context, factory)
+            if (migrada != null) return migrada
+            android.util.Log.e(TAG_DB, "La migracion a cifrado fallo: se sigue con la base plana")
+            return builder(context).build()
+        }
+
+        return builder(context).openHelperFactory(factory).build()
+    }
+
+    /**
+     * Copia la base plana a una cifrada. Devuelve la base cifrada lista para
+     * usar, o `null` si algo fallo (en cuyo caso la base plana queda restaurada
+     * y el llamador abre la base sin cifrar).
+     */
+    private fun migrarACifrada(
+        context: Context,
+        factory: androidx.sqlite.db.SupportSQLiteOpenHelper.Factory,
+    ): CsaeDatabase? {
+        val migracion = cl.csae.mobile.data.db.MigracionCifrado
+
+        val filas = try {
+            migracion.leerBasePlana(context)
+        } catch (e: Exception) {
+            android.util.Log.e(TAG_DB, "No se pudo leer la base plana: ${e.message}")
+            return null
+        }
+        if (!migracion.respaldar(context)) return null
+
+        val db = try {
+            builder(context).openHelperFactory(factory).build()
+        } catch (e: Exception) {
+            android.util.Log.e(TAG_DB, "No se pudo crear la base cifrada: ${e.message}")
+            migracion.restaurar(context)
+            return null
+        }
+
+        return try {
+            val destino = db.openHelper.writableDatabase
+            destino.beginTransaction()
+            try {
+                for ((tabla, lista) in filas) {
+                    for (cv in lista) {
+                        destino.insert(
+                            tabla,
+                            android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE,
+                            cv,
+                        )
+                    }
+                }
+                destino.setTransactionSuccessful()
+            } finally {
+                destino.endTransaction()
+            }
+
+            val faltantes = filas.filter { (tabla, lista) ->
+                migracion.contar(destino, tabla) != lista.size
+            }
+            if (faltantes.isNotEmpty()) {
+                throw IllegalStateException(
+                    "Conteo distinto tras migrar en: " + faltantes.keys.joinToString()
+                )
+            }
+
+            migracion.limpiarRespaldo(context)
+            android.util.Log.w(
+                TAG_DB,
+                "Base local migrada a cifrada: ${filas.values.sumOf { it.size }} filas " +
+                    filas.entries.joinToString(prefix = "(", postfix = ")") { "${it.key}=${it.value.size}" },
+            )
+            db
+        } catch (e: Exception) {
+            android.util.Log.e(TAG_DB, "Fallo la migracion a cifrado: ${e.message}")
+            runCatching { db.close() }
+            migracion.restaurar(context)
+            null
+        }
+    }
 
     @Provides
     fun provideComensalDao(db: CsaeDatabase): ComensalDao = db.comensalDao()

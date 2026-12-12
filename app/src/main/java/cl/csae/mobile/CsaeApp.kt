@@ -26,6 +26,12 @@ class CsaeApp : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        // SQLCipher: la libreria nativa hay que cargarla antes de abrir la base.
+        try {
+            System.loadLibrary("sqlcipher")
+        } catch (e: UnsatisfiedLinkError) {
+            android.util.Log.e("CsaeApp", "No se pudo cargar sqlcipher: ${e.message}")
+        }
         // La cola de consumos se vacia sola: sin esto solo se reintentaba
         // cuando el operador registraba otro consumo que tambien fallaba.
         syncManager.schedulePeriodic()

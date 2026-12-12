@@ -32,7 +32,7 @@ cobra, el consumo pasa a `consumido`. El QR lleva el `id` del consumo.
 | UI | Jetpack Compose (Material 3, BOM 2024.09.02) | — |
 | DI | Hilt + KSP | 2.52 |
 | Networking | Retrofit + OkHttp + kotlinx-serialization | 2.11 / 4.12 / 1.7.3 |
-| Base local | Room | 2.6.1 |
+| Base local | Room + SQLCipher (cifrada en reposo) | 2.6.1 / 4.6.1 |
 | Cola de sync | WorkManager + hilt-work | 2.9.1 |
 | Tokens | DataStore Preferences | 1.1.1 |
 | QR | CámaraX + ML Kit Barcode | 1.3.4 / 17.3.0 |
@@ -191,3 +191,14 @@ ya abierta hay que delegar en `navController.handleDeepLink(intent)` desde
 8. **En MIUI**, `adb install` falla con `INSTALL_FAILED_USER_RESTRICTED` si el
    teléfono está bloqueado o si la app corre en `startLockTask`; un
    `am force-stop` previo lo resuelve.
+9. **La base local está cifrada con SQLCipher**: la clave (32 bytes aleatorios)
+   vive en `EncryptedSharedPreferences` (Keystore). Una base plana de una
+   versión anterior se migra sola en el primer arranque (`MigracionCifrado`):
+   lee todo, respalda el archivo, crea la base cifrada, copia en transacción y
+   compara el conteo por tabla antes de borrar el respaldo. Si algo falla se
+   restaura la base plana y la app sigue funcionando sin cifrar. Si el Keystore
+   no está disponible, NO se cifra con una clave derivada del dispositivo: se
+   abre sin cifrar y se avisa en el log (`CsaeDB`).
+10. **`System.loadLibrary("sqlcipher")`** se carga en `CsaeApp` y además en el
+   `init` de `ClaveBaseDatos`: Hilt inyecta los campos de la Application antes
+   de `onCreate()`, así que la base puede abrirse primero.
