@@ -53,10 +53,12 @@ fun LoginScreen(
     onLoginSuccess: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val requiere2fa by viewModel.requiere2fa.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
 
     var identifier by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
+    var totp by rememberSaveable { mutableStateOf("") }
 
     LaunchedEffect(uiState) {
         when (val s = uiState) {
@@ -129,9 +131,23 @@ fun LoginScreen(
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (requiere2fa) {
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = totp,
+                        onValueChange = { totp = it.filter { c -> c.isDigit() }.take(6) },
+                        label = { Text("Codigo de verificacion (2FA)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.NumberPassword,
+                            imeAction = ImeAction.Done,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 Spacer(Modifier.height(24.dp))
                 Button(
-                    onClick = { viewModel.login(identifier, password) },
+                    onClick = { viewModel.login(identifier, password, totp) },
                     enabled = uiState !is LoginViewModel.UiState.Loading,
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                 ) {

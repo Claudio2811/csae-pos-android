@@ -39,11 +39,15 @@ class LoginViewModel @Inject constructor(
     private val _uiState = MutableStateFlow<UiState>(UiState.Idle)
     val uiState: StateFlow<UiState> = _uiState.asStateFlow()
 
+    /** true cuando el backend pidio el codigo de 2FA: la UI muestra el campo. */
+    private val _requiere2fa = MutableStateFlow(false)
+    val requiere2fa: StateFlow<Boolean> = _requiere2fa.asStateFlow()
+
     val isLoggedIn: StateFlow<Boolean?> = tokenStore.tokenFlow
         .map { token -> !token.isNullOrEmpty() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    fun login(identifier: String, password: String) {
+    fun login(identifier: String, password: String, totp: String = "") {
         if (_uiState.value is UiState.Loading) return
         if (identifier.isBlank() || password.isBlank()) {
             _uiState.value = UiState.Error("Usuario y contrasena son requeridos")
@@ -51,9 +55,18 @@ class LoginViewModel @Inject constructor(
         }
         _uiState.value = UiState.Loading
         viewModelScope.launch {
-            authRepository.login(identifier.trim(), password)
-                .onSuccess { _uiState.value = UiState.Success }
-                .onFailure { ex -> _uiState.value = UiState.Error(mensajeDeError(ex)) }
+            authRepository.login(identifier.trim(), password, totp)
+                .onSuccess {
+                    _requiere2fa.value = false
+                    _uiState.value = UiState.Success
+                }
+                .onFailure { ex ->
+                    // El backend responde 401 con code TOTP_REQUIRED cuando la
+                    // cuenta tiene 2FA y falta (o esta mal) el codigo.
+                    val api = cl.csae.mobile.data.api.ApiErrorExtractor.extractTyped(ex)
+                    if (api.title == "TOTP_REQUIRED") _requiere2fa.value = true
+                    _uiState.value = UiState.Error(mensajeDeError(ex))
+                }
         }
     }
 

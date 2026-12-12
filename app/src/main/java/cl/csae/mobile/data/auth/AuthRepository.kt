@@ -51,9 +51,9 @@ class AuthRepository @Inject constructor(
      * (el catalogo en cache sigue sirviendo). Se reintenta en el proximo
      * arranque de la app.
      */
-    suspend fun login(identifier: String, password: String): Result<LoginResponse> {
+    suspend fun login(identifier: String, password: String, totp: String? = null): Result<LoginResponse> {
         return try {
-            val response = api.login(LoginRequest(identifier.trim(), password))
+            val response = api.login(LoginRequest(identifier.trim(), password, totp?.takeIf { it.isNotBlank() }))
             if (response.userType == "empresa") {
                 // El POS es la API del CASINO. Una cuenta de empresa cliente
                 // no tiene acceso a /api/v1/* (el backend lo bloquea con

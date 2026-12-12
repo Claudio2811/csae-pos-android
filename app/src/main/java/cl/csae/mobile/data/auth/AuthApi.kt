@@ -26,6 +26,8 @@ data class LoginRequest(
     /** Email o username del operador. csae-cloud acepta ambos. */
     val identifier: String,
     val password: String,
+    /** Codigo TOTP de 6 digitos: solo si la cuenta tiene 2FA activo. */
+    val totp: String? = null,
 )
 
 @Serializable
