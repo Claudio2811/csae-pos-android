@@ -49,7 +49,11 @@ android {
         // **F60b (2026-08-18, fix 404 body):** bump versionCode sobre F60 (28)
         // para que Android reconozca el upgrade y mantenga los datos locales
         // (Room cache, DataStore, EncryptedSharedPrefs).
-        versionCode = 30
+        //
+        // **31 (2026-12-11, base local cifrada con SQLCipher):** nuevo bump para
+        // que el APK del release firmado por CI se instale como upgrade sobre el
+        // que ya esta en las tablets.
+        versionCode = 31
         versionName = "2.0.0-csaecloud"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
