@@ -39,6 +39,11 @@ jobs:
     name: Release firmado
     needs: test
     if: github.event_name == 'workflow_dispatch'
+    # El `GITHUB_TOKEN` por defecto no alcanza para crear el release borrador:
+    # sin esto `gh release create` responde 403 "Resource not accessible by
+    # integration". `contents: write` es lo minimo que pide.
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
